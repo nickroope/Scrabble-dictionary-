@@ -10,14 +10,14 @@
     <meta name="theme-color" content="#4f46e5">
     <meta name="application-name" content="Scrabble">
     
-    <!-- Embedded Manifest with SVG Icon (Zero External Dependencies) -->
-    <link rel="manifest" href='data:application/manifest+json;base64,eyJuYW1lIjoiU2NyYWJibGUgU3VpdGUiLCJzaG9ydF9uYW1lIjoiU2NyYWJibGUiLCJzdGFydF91cmwiOiIuIiwiZGlzcGxheSI6InN0YW5kYWxvbmUiLCJiYWNrZ3JvdW5kX2NvbG9yIjoiI2YzZjRmNiIsInRoZW1lX2NvbG9yIjoiIzRmNDZlNSIsImljb25zIjpbeyJzcmMiOiJkYXRhOmltYWdlL3N2Zyt4bWw7YmFzZTY0LFBITjJaZyw9Iiwic2l6ZXMiOiIxOTJ4MTkyIiwidHlwZSI6ImltYWdlL3N2Zyt4bWwifV19'>
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" href="icon-192.png">
+    <link rel="apple-touch-icon" href="icon-192.png">
 
     <title>Scrabble Suite</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="icons.css" rel="stylesheet">
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        @font-face { font-family: 'Inter'; src: url('inter.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
         
         html, body {
             height: 100%;
@@ -52,6 +52,8 @@
         }
         @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
     </style>
+    <!-- Built from the Tailwind classes in this page: see README before adding new ones -->
+    <link href="tailwind.css" rel="stylesheet">
 </head>
 <body class="flex flex-col bg-slate-100 text-slate-800">
 
@@ -219,6 +221,15 @@
             installBtn.classList.remove('hidden');
         });
 
+        window.addEventListener('appinstalled', () => {
+            deferredPrompt = null;
+            installBtn.classList.add('hidden');
+        });
+
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('sw.js').catch(console.error);
+        }
+
         async function installPWA() {
             if (deferredPrompt) {
                 deferredPrompt.prompt();
@@ -232,14 +243,14 @@
         const DICTIONARIES = {
             UK: {
                 name: 'Collins (UK)',
-                url: 'https://raw.githubusercontent.com/jesstess/Scrabble/master/scrabble/sowpods.txt',
+                url: 'uk.txt',
                 loaded: false,
                 words: new Set(),
                 list: [] 
             },
             US: {
                 name: 'TWL06 (US)',
-                url: 'https://raw.githubusercontent.com/zeisler/scrabble/master/db/dictionary.csv',
+                url: 'us.txt',
                 loaded: false,
                 words: new Set(),
                 list: []
@@ -254,7 +265,6 @@
 
         let currentDict = 'UK';
         let activeTab = 'check';
-        const CACHE_NAME = 'scrabble-dict-v1';
 
         window.addEventListener('DOMContentLoaded', () => {
             loadDictionary('UK');
@@ -308,28 +318,11 @@
             }
 
             try {
-                let text = '';
-                if ('caches' in window) {
-                    const cache = await caches.open(CACHE_NAME);
-                    const cachedResponse = await cache.match(DICTIONARIES[type].url);
-                    if (cachedResponse) {
-                        text = await cachedResponse.text();
-                        offlineBadge.classList.remove('hidden'); 
-                    }
-                }
+                // sw.js keeps a copy of both dictionaries on the device
+                const response = await fetch(DICTIONARIES[type].url);
+                if (!response.ok) throw new Error("Network error");
+                const text = await response.text();
 
-                if (!text) {
-                    const response = await fetch(DICTIONARIES[type].url);
-                    if (!response.ok) throw new Error("Network error");
-                    text = await response.text();
-                    if ('caches' in window) {
-                        const cache = await caches.open(CACHE_NAME);
-                        const responseToCache = new Response(text, { status: 200, headers: { 'Content-Type': 'text/plain' } });
-                        await cache.put(DICTIONARIES[type].url, responseToCache);
-                        offlineBadge.classList.remove('hidden');
-                    }
-                }
-                
                 const lines = text.split(/\r?\n/);
                 DICTIONARIES[type].words = new Set();
                 DICTIONARIES[type].list = [];
@@ -352,7 +345,16 @@
             }
         }
 
+        // Show the badge once everything needed offline has been saved
+        function showOfflineBadge() {
+            if (!('serviceWorker' in navigator)) return;
+            navigator.serviceWorker.ready.then(() => {
+                document.getElementById('offline-badge').classList.remove('hidden');
+            });
+        }
+
         function finishLoading() {
+            showOfflineBadge();
             document.getElementById('spinner').classList.add('hidden');
             document.getElementById('dict-name').innerText = DICTIONARIES[currentDict].name;
             document.getElementById('list-dict-label').innerText = currentDict;
